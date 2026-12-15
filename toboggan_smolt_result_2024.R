@@ -44,6 +44,7 @@ df_fish <- df_fish %>%
 
 summary_table <- df_fish %>%
   filter(!is.na(species) & species != "co-f") %>%
+  filter(!(species == "Coho (wild)" & tolower(trimws(r_adclip)) %in% "yes")) %>%
   group_by(species) %>%
   summarise(`Total Count` = sum(count, na.rm = TRUE), .groups = "drop") %>%
   rename(Species = species) %>%
@@ -326,7 +327,7 @@ ggplot(fish_fultons, aes(x = K)) +
 # Mortalities -------------------------------------------------------------
 
 mortality_summary <- df_fish %>%
-  filter(species != "co-f" & species != "Coho (hatchery)") %>% 
+  filter(!(species == "Coho (wild)" & tolower(trimws(r_adclip)) %in% "yes")) %>%
   group_by(species) %>%
   summarise(
     `Total Fish per Species` = sum(count, na.rm = TRUE),  
@@ -372,4 +373,83 @@ mortality_summary %>%
         caption = "Table 2. Accidental and sacrificed mortalities by species or wild/hatchery status. Percentages are out of the total of each captured species."
   )
 
+# Summary Table and Mortalities Combined with Recaps ----------------------------------
+
+combined_table <- df_fish %>%
+  filter(!is.na(species), species != "co-f") %>%
+  filter(!(species == "Coho (wild)" & tolower(trimws(r_adclip)) %in% "yes")) %>%
+  mutate(
+    accidental_n = if_else(species == "Coho (hatchery)", 0, if_else(mort == "yes", count, 0)),
+    sacrifice_n  = if_else(species == "Coho (hatchery)", count, if_else(sacrifice == "yes", count, 0))
+  ) %>%
+  group_by(species) %>%
+  summarise(
+    `Total Fish`       = sum(count, na.rm = TRUE),
+    `Total Accidental` = sum(accidental_n, na.rm = TRUE),
+    `Total Sacrifice`  = sum(sacrifice_n, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(`Total Fish`)) %>%
+  mutate(
+    `% Accidental` = sprintf("%.2f%%", `Total Accidental` / `Total Fish` * 100),
+    `% Sacrifice`  = sprintf("%.2f%%", `Total Sacrifice` / `Total Fish` * 100)
+  ) %>%
+  rename(Species = species)
+
+combined_table %>%
+  kable(
+    format = "pandoc",
+    align = c("l", "r", "r", "r", "r", "r"),
+    caption = "Table 1. Total count of juvenile fish by species, with incidental and sacrificed mortalities. Percentages are calculated from the total of captured fish for each species."
+  )
+
+
+# with recaps -------------------------------------------------------------
+
+# Main species rows (same as your original, minus the % columns and rename)
+main_rows <- df_fish %>%
+  filter(!is.na(species), species != "co-f") %>%
+  filter(!(species == "Coho (wild)" & tolower(trimws(r_adclip)) %in% "yes")) %>%
+  mutate(
+    accidental_n = if_else(species == "Coho (hatchery)", 0, if_else(mort == "yes", count, 0)),
+    sacrifice_n  = if_else(species == "Coho (hatchery)", count, if_else(sacrifice == "yes", count, 0))
+  ) %>%
+  group_by(species) %>%
+  summarise(
+    `Total Fish`       = sum(count, na.rm = TRUE),
+    `Total Accidental` = sum(accidental_n, na.rm = TRUE),
+    `Total Sacrifice`  = sum(sacrifice_n, na.rm = TRUE),
+    .groups = "drop"
+  ) %>%
+  arrange(desc(`Total Fish`))
+
+# NEW: recapture row (wild coho with r_adclip = "yes")
+recapture_row <- df_fish %>%
+  filter(species == "Coho (wild)", tolower(trimws(r_adclip)) %in% "yes") %>%
+  summarise(
+    species            = "Coho (wild) - Recaptures",
+    `Total Fish`       = sum(count, na.rm = TRUE),
+    `Total Accidental` = sum(if_else(mort == "yes", count, 0), na.rm = TRUE),
+    `Total Sacrifice`  = sum(if_else(sacrifice == "yes", count, 0), na.rm = TRUE)
+  )
+
+# Combine, then add the % columns and rename (these steps moved here from your original)
+combined_table <- bind_rows(main_rows, recapture_row) %>%
+  mutate(
+    `% Accidental` = sprintf("%.2f%%", `Total Accidental` / `Total Fish` * 100),
+    `% Sacrifice`  = sprintf("%.2f%%", `Total Sacrifice` / `Total Fish` * 100)
+  ) %>%
+  arrange(
+    match(species, c("Coho (wild)", "Coho (wild) - Recaptures", "Coho (hatchery)")),
+    desc(`Total Fish`)
+  ) %>%
+  rename(Species = species)
+
+# Display the table (same as your original)
+combined_table %>%
+  kable(
+    format = "pandoc",
+    align = c("l", "r", "r", "r", "r", "r"),
+    caption = "Table 1. Total count of juvenile fish by species, with incidental and sacrificed mortalities. Percentages are calculated from the total of captured fish for each species. Wild coho exclude adclipped fish; adclipped wild coho are reported separately as recaptures."
+  )
 
